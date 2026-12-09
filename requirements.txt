@@ -1,13 +1,15 @@
-torch==2.2.0
-torchvision==0.17.0
+torch==2.6.0
+torchaudio==2.6.0
 torchmetrics
-numpy==1.26.4
+numpy
 tqdm
 matplotlib
 pandas
 wandb
 comet_ml
 hydra-core
+librosa
+yadisk
 
 black
 isort
