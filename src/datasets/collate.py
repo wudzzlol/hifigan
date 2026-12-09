@@ -1,4 +1,5 @@
 import torch
+import torch.nn.functional as F
 
 
 def collate_fn(dataset_items: list[dict]):
@@ -16,10 +17,18 @@ def collate_fn(dataset_items: list[dict]):
 
     result_batch = {}
 
-    # example of collate_fn
-    result_batch["data_object"] = torch.vstack(
-        [elem["data_object"] for elem in dataset_items]
+    result_batch["audio_length"] = torch.tensor(
+        [elem["audio"].shape[-1] for elem in dataset_items]
     )
-    result_batch["labels"] = torch.tensor([elem["labels"] for elem in dataset_items])
+
+    mx = max(elem["audio"].shape[-1] for elem in dataset_items)
+
+    for elem in dataset_items:
+        elem["audio"] = F.pad(elem["audio"], (0, mx - elem["audio"].shape[-1]))
+
+    result_batch["audio"] = torch.stack([elem["audio"] for elem in dataset_items])
+
+    result_batch["path"] = [elem["path"] for elem in dataset_items]
+    result_batch["text"] = [elem["text"] for elem in dataset_items]
 
     return result_batch
