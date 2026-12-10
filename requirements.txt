@@ -14,3 +14,4 @@ yadisk
 black
 isort
 pre-commit
+pytest
