@@ -42,3 +42,4 @@ trainer:
   early_stop: ${trainer.n_epochs}
   save_dir: "saved"
   seed: 1
+  use_amp: True

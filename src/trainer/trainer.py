@@ -1,3 +1,4 @@
+import torch
 import torch.nn.functional as F
 
 from src.logger.utils import plot_spectrogram
@@ -14,6 +15,9 @@ class Trainer(BaseTrainer):
         super().__init__(*args, **kwargs)
 
         self.mel_spec = mel_spec
+        self.use_amp = (
+            self.config.trainer.get("use_amp", False) and self.device == "cuda"
+        )
 
     def process_batch(self, batch, metrics: MetricTracker):
         """
@@ -41,18 +45,22 @@ class Trainer(BaseTrainer):
         if self.is_train:
             metric_funcs = self.metrics["train"]
 
+        amp = torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.use_amp)
+
         audio = batch["audio"]
         mel = self.mel_spec(audio.squeeze(1))
-        audio_fake = self.model.generator(mel)
-        audio_fake = audio_fake[..., : audio.shape[-1]]
+        with amp:
+            audio_fake = self.model.generator(mel)
+        audio_fake = audio_fake.float()[..., : audio.shape[-1]]
         batch["mel"] = mel
         batch["audio_fake"] = audio_fake
 
         if self.is_train:
             self.optimizer_d.zero_grad()
-            real_scores, _ = self.model.discriminator(audio)
-            fake_scores, _ = self.model.discriminator(audio_fake.detach())
-            batch.update(self.criterion["d"](real_scores, fake_scores))
+            with amp:
+                real_scores, _ = self.model.discriminator(audio)
+                fake_scores, _ = self.model.discriminator(audio_fake.detach())
+                batch.update(self.criterion["d"](real_scores, fake_scores))
             batch["d_loss"].backward()
             self._clip_grad_norm(self.model.discriminator.parameters())
             metrics.update(
@@ -63,11 +71,14 @@ class Trainer(BaseTrainer):
 
             self.optimizer_g.zero_grad()
             mel_fake = self.mel_spec(audio_fake.squeeze(1))
-            _, real_fmaps = self.model.discriminator(audio)
-            fake_scores, fake_fmaps = self.model.discriminator(audio_fake)
-            batch.update(
-                self.criterion["g"](fake_scores, real_fmaps, fake_fmaps, mel, mel_fake)
-            )
+            with amp:
+                _, real_fmaps = self.model.discriminator(audio)
+                fake_scores, fake_fmaps = self.model.discriminator(audio_fake)
+                batch.update(
+                    self.criterion["g"](
+                        fake_scores, real_fmaps, fake_fmaps, mel, mel_fake
+                    )
+                )
             batch["g_loss"].backward()
             self._clip_grad_norm(self.model.generator.parameters())
             metrics.update(
