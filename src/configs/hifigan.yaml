@@ -1,0 +1,44 @@
+defaults:
+  - model: hifigan
+  - writer: cometml
+  - metrics: hifigan
+  - datasets: ljspeech
+  - dataloader: hifigan
+  - transforms: hifigan
+  - _self_
+optimizer_g:
+  _target_: torch.optim.AdamW
+  lr: 2e-4
+  betas: [0.8, 0.99]
+  weight_decay: 0.01
+optimizer_d:
+  _target_: torch.optim.AdamW
+  lr: 2e-4
+  betas: [0.8, 0.99]
+  weight_decay: 0.01
+lr_scheduler_g:
+  _target_: torch.optim.lr_scheduler.ExponentialLR
+  gamma: 0.999
+lr_scheduler_d:
+  _target_: torch.optim.lr_scheduler.ExponentialLR
+  gamma: 0.999
+loss_function:
+  generator:
+    _target_: src.loss.GeneratorLoss
+    lambda_fm: 2
+    lambda_mel: 45
+  discriminator:
+    _target_: src.loss.DiscriminatorLoss
+trainer:
+  log_step: 50
+  n_epochs: 1000
+  epoch_len: 1000
+  device_tensors: ["audio"]
+  resume_from: null
+  device: auto
+  override: False
+  monitor: "min val_mel_loss"
+  save_period: 5
+  early_stop: ${trainer.n_epochs}
+  save_dir: "saved"
+  seed: 1

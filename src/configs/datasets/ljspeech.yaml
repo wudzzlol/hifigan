@@ -1,0 +1,8 @@
+train:
+  _target_: src.datasets.LjDataset
+  part: train
+  segment_size: 8192
+val:
+  _target_: src.datasets.LjDataset
+  part: val
+  segment_size: null

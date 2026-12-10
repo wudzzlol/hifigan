@@ -7,6 +7,7 @@ from omegaconf import OmegaConf
 
 from src.datasets.data_utils import get_dataloaders
 from src.trainer import Trainer
+from src.transforms import MelSpectrogram, MelSpectrogramConfig
 from src.utils.init_utils import set_random_seed, setup_saving_and_logging
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -33,33 +34,37 @@ def main(config):
     else:
         device = config.trainer.device
 
-    # setup data_loader instances
-    # batch_transforms should be put on device
     dataloaders, batch_transforms = get_dataloaders(config, device)
 
-    # build model architecture, then print to console
     model = instantiate(config.model).to(device)
     logger.info(model)
 
-    # get function handles of loss and metrics
-    loss_function = instantiate(config.loss_function).to(device)
+    mel_spec = MelSpectrogram(MelSpectrogramConfig()).to(device)
+
+    loss_function = {
+        "d": instantiate(config.loss_function.discriminator).to(device),
+        "g": instantiate(config.loss_function.generator).to(device),
+    }
     metrics = instantiate(config.metrics)
 
-    # build optimizer, learning rate scheduler
-    trainable_params = filter(lambda p: p.requires_grad, model.parameters())
-    optimizer = instantiate(config.optimizer, params=trainable_params)
-    lr_scheduler = instantiate(config.lr_scheduler, optimizer=optimizer)
+    optimizer_g = instantiate(config.optimizer_g, params=model.generator.parameters())
+    optimizer_d = instantiate(
+        config.optimizer_d, params=model.discriminator.parameters()
+    )
+    lr_scheduler_g = instantiate(config.lr_scheduler_g, optimizer=optimizer_g)
+    lr_scheduler_d = instantiate(config.lr_scheduler_d, optimizer=optimizer_d)
 
-    # epoch_len = number of iterations for iteration-based training
-    # epoch_len = None or len(dataloader) for epoch-based training
     epoch_len = config.trainer.get("epoch_len")
 
     trainer = Trainer(
         model=model,
         criterion=loss_function,
         metrics=metrics,
-        optimizer=optimizer,
-        lr_scheduler=lr_scheduler,
+        optimizer_g=optimizer_g,
+        optimizer_d=optimizer_d,
+        lr_scheduler_g=lr_scheduler_g,
+        lr_scheduler_d=lr_scheduler_d,
+        mel_spec=mel_spec,
         config=config,
         device=device,
         dataloaders=dataloaders,

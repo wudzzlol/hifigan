@@ -1,3 +1,6 @@
+import torch.nn.functional as F
+
+from src.logger.utils import plot_spectrogram
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
 
@@ -6,6 +9,11 @@ class Trainer(BaseTrainer):
     """
     Trainer class. Defines the logic of batch logging and processing.
     """
+
+    def __init__(self, mel_spec, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.mel_spec = mel_spec
 
     def process_batch(self, batch, metrics: MetricTracker):
         """
@@ -32,24 +40,50 @@ class Trainer(BaseTrainer):
         metric_funcs = self.metrics["inference"]
         if self.is_train:
             metric_funcs = self.metrics["train"]
-            self.optimizer.zero_grad()
 
-        outputs = self.model(**batch)
-        batch.update(outputs)
-
-        all_losses = self.criterion(**batch)
-        batch.update(all_losses)
+        audio = batch["audio"]
+        mel = self.mel_spec(audio.squeeze(1))
+        audio_fake = self.model.generator(mel)
+        audio_fake = audio_fake[..., : audio.shape[-1]]
+        batch["mel"] = mel
+        batch["audio_fake"] = audio_fake
 
         if self.is_train:
-            batch["loss"].backward()  # sum of all losses is always called loss
-            self._clip_grad_norm()
-            self.optimizer.step()
-            if self.lr_scheduler is not None:
-                self.lr_scheduler.step()
+            self.optimizer_d.zero_grad()
+            real_scores, _ = self.model.discriminator(audio)
+            fake_scores, _ = self.model.discriminator(audio_fake.detach())
+            batch.update(self.criterion["d"](real_scores, fake_scores))
+            batch["d_loss"].backward()
+            self._clip_grad_norm(self.model.discriminator.parameters())
+            metrics.update(
+                "grad_norm_d",
+                self._get_grad_norm(self.model.discriminator.parameters()),
+            )
+            self.optimizer_d.step()
 
-        # update metrics for each loss (in case of multiple losses)
+            self.optimizer_g.zero_grad()
+            mel_fake = self.mel_spec(audio_fake.squeeze(1))
+            _, real_fmaps = self.model.discriminator(audio)
+            fake_scores, fake_fmaps = self.model.discriminator(audio_fake)
+            batch.update(
+                self.criterion["g"](fake_scores, real_fmaps, fake_fmaps, mel, mel_fake)
+            )
+            batch["g_loss"].backward()
+            self._clip_grad_norm(self.model.generator.parameters())
+            metrics.update(
+                "grad_norm_g",
+                self._get_grad_norm(self.model.generator.parameters()),
+            )
+            self.optimizer_g.step()
+        else:
+            mel_fake = self.mel_spec(audio_fake.squeeze(1))
+            batch["mel_loss"] = F.l1_loss(mel_fake, mel)
+
+        batch["mel_fake"] = mel_fake
+
         for loss_name in self.config.writer.loss_names:
-            metrics.update(loss_name, batch[loss_name].item())
+            if loss_name in batch:
+                metrics.update(loss_name, batch[loss_name].item())
 
         for met in metric_funcs:
             metrics.update(met.name, met(**batch))
@@ -67,13 +101,16 @@ class Trainer(BaseTrainer):
             mode (str): train or inference. Defines which logging
                 rules to apply.
         """
-        # method to log data from you batch
-        # such as audio, text or images, for example
+        if self.writer is None:
+            return
 
-        # logging scheme might be different for different partitions
-        if mode == "train":  # the method is called only every self.log_step steps
-            # Log Stuff
-            pass
-        else:
-            # Log Stuff
-            pass
+        sr = self.mel_spec.config.sr
+        audio = batch["audio"][0].detach().cpu().squeeze(0)
+        audio_fake = batch["audio_fake"][0].detach().cpu().squeeze(0)
+        self.writer.add_audio("audio_real", audio, sample_rate=sr)
+        self.writer.add_audio("audio_fake", audio_fake, sample_rate=sr)
+
+        mel = batch["mel"][0].detach().cpu()
+        mel_fake = batch["mel_fake"][0].detach().cpu()
+        self.writer.add_image("mel_real", plot_spectrogram(mel))
+        self.writer.add_image("mel_fake", plot_spectrogram(mel_fake))
