@@ -1,0 +1,18 @@
+defaults:
+  - model: hifigan
+  - _self_
+dataset:
+  _target_: src.datasets.CustomDirDataset
+  data_dir: null
+  target_sr: 22050
+acoustic_model:
+  source: "speechbrain/tts-tacotron2-ljspeech"
+  savedir: "pretrained_models/tts-tacotron2-ljspeech"
+  max_chunk_chars: 150
+synthesizer:
+  checkpoint: "generator.pth"
+  output_dir: "synthesized"
+  text: null
+  resynthesize: False
+  device: auto
+  seed: 1

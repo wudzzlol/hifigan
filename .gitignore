@@ -116,3 +116,8 @@ __MACOSX/
 
 # local scratch files
 /checker.py
+
+# weights, pretrained models and synthesized audio
+*.pth
+pretrained_models/
+synthesized*/
