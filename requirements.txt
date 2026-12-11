@@ -12,6 +12,7 @@ librosa
 yadisk
 speechbrain==1.0.3
 huggingface_hub==0.25.2
+gdown
 
 black
 isort
