@@ -121,3 +121,6 @@ __MACOSX/
 *.pth
 pretrained_models/
 synthesized*/
+
+# analysis plots and metrics
+analysis/
